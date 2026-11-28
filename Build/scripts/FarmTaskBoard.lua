@@ -18,6 +18,9 @@ FarmTaskBoard.modDirectory = modDirectory
 FarmTaskBoard.data = FarmTaskBoardData.new()
 -- Goes up whenever a board changes (change applied, sync received, load)
 FarmTaskBoard.dataVersion = 0
+-- Set when taskBoard.xml was written by a newer version of the mod: the file is then neither
+-- read nor overwritten, so updating the mod again brings the boards back
+FarmTaskBoard.keepNewerFile = false
 
 -- Farm of the local player (1 in single player; 0 = spectator)
 function FarmTaskBoard:getFarmId()
@@ -94,6 +97,10 @@ end
 -- the boards then stay in memory until the save hook below runs.
 function FarmTaskBoard:save()
     if g_server ~= nil then
+        if self.keepNewerFile then
+            Logging.warning("[FarmTaskBoard] Task board not saved: %s is from a newer version of the mod", tostring(self:getSavePath()))
+            return
+        end
         FarmTaskBoardData.saveToFile(self.data, self:getSavePath())
     end
 end
@@ -104,11 +111,16 @@ end
 
 function FarmTaskBoard:loadMap(filename)
     self.data = FarmTaskBoardData.new()
+    self.keepNewerFile = false
     if g_server ~= nil then
         local path = self:getSavePath()
-        local data, count = FarmTaskBoardData.loadFromFile(path)
+        local data, count, version = FarmTaskBoardData.loadFromFile(path)
         self.data = data
-        if count > 0 then
+        if version ~= nil and version > FarmTaskBoardData.VERSION then
+            self.keepNewerFile = true
+            Logging.warning("[FarmTaskBoard] %s has format version %d, this mod reads up to %d. Update the mod; the file is left unchanged.",
+                tostring(path), version, FarmTaskBoardData.VERSION)
+        elseif count > 0 then
             Logging.info("[FarmTaskBoard] Loaded %d tasks from %s", count, tostring(path))
         end
     end

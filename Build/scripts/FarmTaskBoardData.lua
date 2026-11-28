@@ -245,15 +245,24 @@ end
 -- Savegame file (server): <savegame>/taskBoard.xml
 ---------------------------------------------------------------------------
 
--- Returns data and the number of tasks read. A missing file is an empty board, not an error.
+-- Returns data, the number of tasks read and the file's format version. A missing file is an
+-- empty board, not an error. A file written by a newer version of the mod (version > D.VERSION)
+-- is not read: its format is unknown, so the board starts empty and the caller must keep the
+-- file instead of overwriting it.
 function D.loadFromFile(path)
     local data = D.new()
     if path == nil or not fileExists(path) then
-        return data, 0
+        return data, 0, nil
     end
     local xmlFile = XMLFile.load("farmTaskBoardXML", path)
     if xmlFile == nil then
-        return data, 0
+        return data, 0, nil
+    end
+    -- Files without the attribute are treated as version 1, the first format
+    local version = xmlFile:getInt(D.XML_ROOT .. "#version", 1)
+    if version > D.VERSION then
+        xmlFile:delete()
+        return data, 0, version
     end
     local count = 0
     local i = 0
@@ -284,7 +293,7 @@ function D.loadFromFile(path)
         i = i + 1
     end
     xmlFile:delete()
-    return data, count
+    return data, count, version
 end
 
 function D.saveToFile(data, path)
