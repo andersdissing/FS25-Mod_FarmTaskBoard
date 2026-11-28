@@ -464,6 +464,32 @@ def single_player():
     check(before == after, f"board survives save/load ({before} vs {after})")
     check(ev("board().nextId") == 8, "nextId survives save/load")
     check(ev("#WARNINGS") == 0, "no warnings: " + str(list(ev("WARNINGS").values())))
+    check(ev("FILES['/savegame1/taskBoard.xml']['taskBoard#version']") == 1, "file has format version 1")
+
+    # Sorted columns are cached between frames and rebuilt when the data changes
+    run("frameStep() CACHED = F().columnCache frameStep()")
+    check(ev("F().columnCache == CACHED"), "columns not rebuilt while nothing changes")
+    run("MOD:dataChanged() frameStep()")
+    check(ev("F().columnCache ~= CACHED"), "columns rebuilt after a change")
+
+    # A file from a newer version of the mod is neither read nor overwritten
+    run("""
+      SAVED = {}
+      for k, v in pairs(FILES['/savegame1/taskBoard.xml']) do SAVED[k] = v end
+      FILES['/savegame1/taskBoard.xml']['taskBoard#version'] = 99
+      MOD:deleteMap() MOD:loadMap('map.xml') F():onFrameOpen() frameStep()
+    """)
+    check(ev("#board().tasks") == 0, "newer file is not loaded")
+    check(ev("#WARNINGS") == 1, "newer file is reported")
+    run("FSBaseMission.saveSavegame()")
+    check(ev("FILES['/savegame1/taskBoard.xml']['taskBoard#version']") == 99, "newer file is not overwritten")
+    run("""
+      FILES['/savegame1/taskBoard.xml'] = SAVED
+      WARNINGS = {}
+      MOD:deleteMap() MOD:loadMap('map.xml') F():onFrameOpen() frameStep()
+    """)
+    check(ev("columnIds(0) .. '|' .. columnIds(1) .. '|' .. columnIds(2)") == before, "version 1 file loads again")
+    check(ev("not MOD.keepNewerFile"), "saving allowed again")
 
     # Many tasks: scrolling, more indicator
     run("for i = 1, 30 do newTask('Opgave ' .. i) end")

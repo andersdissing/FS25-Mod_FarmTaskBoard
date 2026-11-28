@@ -260,6 +260,7 @@ function Frame:onFrameOpen()
     self:resetInteraction()
     -- Cards appear in place when the page opens; they only slide while it is open
     self.anim = {}
+    self.columnCache = nil
     self.lastTime = nil
 end
 
@@ -439,13 +440,28 @@ function Frame:getBoard()
     return FarmTaskBoard:getBoard()
 end
 
+-- The sorted tasks of every column, { [status] = { task } }. Rebuilt only when the board changes
+-- (FarmTaskBoard.dataVersion) or another board is shown, instead of sorting on every frame.
+-- The lists are shared: read them, never change them.
+function Frame:getColumns(board)
+    local cache = self.columnCache
+    if cache == nil or cache.board ~= board or cache.version ~= FarmTaskBoard.dataVersion then
+        cache = { board = board, version = FarmTaskBoard.dataVersion, columns = {} }
+        for _, status in ipairs(D.STATUSES) do
+            cache.columns[status] = D.getColumn(board, status)
+        end
+        self.columnCache = cache
+    end
+    return cache.columns
+end
+
 -- What each column shows, top to bottom: { task } or { task, faded } or { placeholder }
 function Frame:buildColumns(board)
     local lists = {}
     local drag = self.drag
     for _, status in ipairs(D.STATUSES) do
         local entries = {}
-        for _, task in ipairs(D.getColumn(board, status)) do
+        for _, task in ipairs(self:getColumns(board)[status]) do
             if drag ~= nil and task.id == drag.id then
                 -- Over its own column the placeholder takes the card's place
                 if drag.target ~= status then
@@ -639,7 +655,7 @@ function Frame:drawColumns(L, lists, board, dt)
         UI.rect(c.x, c.y + c.h - py(3), c.w, py(3), color)
         UI.rect(c.x + px(1), headerY, c.w - px(2), py(1), UI.C.columnLine)
         local size = py(15)
-        local count = #D.getColumn(board, status)
+        local count = #self:getColumns(board)[status]
         UI.textIn(c.x + px(16), headerY, c.headerH - py(3), size, UI.upper(t("ftb_status_" .. status)), UI.C.text, "left", true)
         UI.textIn(c.x + c.w - px(16), headerY, c.headerH - py(3), size, tostring(count), UI.C.muted, "right")
 
@@ -749,7 +765,7 @@ function Frame:startDrag(pending)
         return
     end
     local index = 0
-    for i, other in ipairs(D.getColumn(board, task.status)) do
+    for i, other in ipairs(self:getColumns(board)[task.status]) do
         if other == task then
             index = i - 1
         end
@@ -783,7 +799,7 @@ function Frame:updateDragTarget(L, board)
     end
     local c = L.columns[d.target]
     local count = 0
-    for _, task in ipairs(D.getColumn(board, d.target)) do
+    for _, task in ipairs(self:getColumns(board)[d.target]) do
         if task.id ~= d.id then
             count = count + 1
         end
